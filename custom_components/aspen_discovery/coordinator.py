@@ -1,15 +1,19 @@
+"""Data coordinator for the Aspen Discovery integration."""
+
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 from urllib.parse import urlparse
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -17,24 +21,34 @@ from .api import (
     AspenDiscoveryBlockedError,
     AspenDiscoveryClient,
     AspenDiscoveryConnectionError,
+    Checkout,
 )
-from .const import CONF_PASSWORD, CONF_URL, CONF_USERNAME, DOMAIN
+from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
 UPDATE_INTERVAL = timedelta(hours=3)
 RETRY_INTERVAL = timedelta(minutes=30)
 
+type AspenDiscoveryConfigEntry = ConfigEntry[AspenDiscoveryCoordinator]
 
-@dataclass
+
+@dataclass(frozen=True, slots=True)
 class AspenDiscoveryData:
-    summary: dict[str, Any] = field(default_factory=dict)
+    """The state of an account."""
+
+    summary: dict[str, Any]
     # None when the library would not provide them.
-    checkouts: list[dict[str, Any]] | None = None
+    checkouts: list[Checkout] | None
 
 
 class AspenDiscoveryCoordinator(DataUpdateCoordinator[AspenDiscoveryData]):
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Fetches one account."""
+
+    config_entry: AspenDiscoveryConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: AspenDiscoveryConfigEntry) -> None:
+        """Set up the client for the account."""
         super().__init__(
             hass,
             _LOGGER,
@@ -45,9 +59,11 @@ class AspenDiscoveryCoordinator(DataUpdateCoordinator[AspenDiscoveryData]):
         self._issue_id = f"library_blocked_{entry.entry_id}"
         self._library = urlparse(entry.data[CONF_URL]).netloc
         self.client = AspenDiscoveryClient(
-            base_url=entry.data[CONF_URL],
-            username=entry.data[CONF_USERNAME],
-            password=entry.data[CONF_PASSWORD],
+            # A session of its own, because its cookies hold the login.
+            async_create_clientsession(hass),
+            entry.data[CONF_URL],
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
         )
 
     async def _async_update_data(self) -> AspenDiscoveryData:
@@ -77,13 +93,15 @@ class AspenDiscoveryCoordinator(DataUpdateCoordinator[AspenDiscoveryData]):
         return data
 
     async def _fetch(self) -> AspenDiscoveryData:
-        # Re-login on every update — session expires after ~24 min inactivity
-        # and we poll less often, so maintaining state across polls isn't worthwhile.
+        # Log in on every update. The session expires after about 24 minutes, and
+        # updates are further apart than that.
         await self.client.login()
         return AspenDiscoveryData(
             summary=await self.client.get_ils_summary(),
             checkouts=await self.client.get_checkouts(),
         )
 
+    @callback
     def async_clear_issue(self) -> None:
+        """Remove the message about the library blocking Home Assistant."""
         ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)

@@ -1,12 +1,16 @@
+"""Client for the parts of Aspen Discovery that a patron can use."""
+
 from __future__ import annotations
 
 import contextlib
 import logging
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import date, datetime
 from html.parser import HTMLParser
 from typing import Any
 
 import aiohttp
+from homeassistant.util import dt as dt_util
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -18,11 +22,11 @@ _HEADERS = {
 
 
 class AspenDiscoveryAuthError(Exception):
-    pass
+    """The library did not accept the card number and PIN."""
 
 
 class AspenDiscoveryConnectionError(Exception):
-    pass
+    """The library did not give a usable answer."""
 
 
 class AspenDiscoveryForbiddenError(AspenDiscoveryConnectionError):
@@ -31,6 +35,23 @@ class AspenDiscoveryForbiddenError(AspenDiscoveryConnectionError):
 
 class AspenDiscoveryBlockedError(AspenDiscoveryConnectionError):
     """The library only allows web browsers, so no request can succeed."""
+
+
+@dataclass(frozen=True, slots=True)
+class Checkout:
+    """Something borrowed from the library."""
+
+    title: str
+    due: date
+    author: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class RenewalResult:
+    """What happened when renewing everything, in the library's words."""
+
+    success: bool
+    messages: list[str]
 
 
 class _CheckoutsParser(HTMLParser):
@@ -42,8 +63,9 @@ class _CheckoutsParser(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__()
-        self._results: list[dict] = []
-        self._current: dict | None = None
+        self.results: list[Checkout] = []
+        self._title = ""
+        self._due: date | None = None
         self._depth = 0
         self._record_depth: int | None = None
         self._in_title = False
@@ -51,23 +73,20 @@ class _CheckoutsParser(HTMLParser):
         self._after_due_label = False
         self._in_due_value = False
 
-    def handle_starttag(self, tag: str, attrs: list) -> None:
-        ad = dict(attrs)
-        class_list = ad.get("class", "").split()
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Notice the start of a checkout, or of one of its details."""
+        class_list = (dict(attrs).get("class") or "").split()
 
         if tag == "div":
-            if "result" in class_list and "row" in class_list and self._current is None:
+            if "result" in class_list and "row" in class_list and self._record_depth is None:
                 self._record_depth = self._depth
-                self._current = {
-                    "title": "",
-                    "dueDate": None,
-                    "overdue": "bg-overdue" in class_list,
-                }
+                self._title = ""
+                self._due = None
             # Only track div depth — void elements (input, img) never call handle_endtag
             # so including them would permanently drift the counter.
             self._depth += 1
 
-        if self._current is None:
+        if self._record_depth is None:
             return
 
         if tag in ("a", "span") and "result-title" in class_list and "notranslate" in class_list:
@@ -82,6 +101,7 @@ class _CheckoutsParser(HTMLParser):
             self._after_due_label = False
 
     def handle_endtag(self, tag: str) -> None:
+        """Store the checkout at the end of its block."""
         if tag in ("a", "span"):
             self._in_title = False
 
@@ -93,67 +113,50 @@ class _CheckoutsParser(HTMLParser):
             if self._in_due_value:
                 self._in_due_value = False
 
-            if (
-                self._record_depth is not None
-                and self._depth == self._record_depth
-                and self._current is not None
-            ):
-                if self._current["title"] and self._current["dueDate"]:
-                    self._results.append(self._current)
-                self._current = None
+            if self._depth == self._record_depth:
+                if self._title and self._due:
+                    self.results.append(Checkout(self._title, self._due))
                 self._record_depth = None
 
     def handle_data(self, data: str) -> None:
+        """Read the title and due date."""
         stripped = data.strip()
         if not stripped:
             return
 
-        if self._in_title and self._current is not None and not self._current["title"]:
-            self._current["title"] = stripped
+        if self._in_title and not self._title:
+            self._title = stripped
             self._in_title = False
 
         if self._in_label:
             self._after_due_label = stripped.lower() == "due"
 
-        if self._in_due_value and self._current is not None and not self._current["dueDate"]:
+        if self._in_due_value and not self._due:
             # Smarty date_format default: '%b %e, %Y' → "May  4, 2026" (space-padded day)
             date_str = " ".join(stripped.split())
             with contextlib.suppress(ValueError):
-                self._current["dueDate"] = datetime.strptime(date_str, "%b %d, %Y").date()
-
-    @property
-    def results(self) -> list[dict]:
-        return self._results
+                self._due = datetime.strptime(date_str, "%b %d, %Y").date()
 
 
 class AspenDiscoveryClient:
-    def __init__(self, base_url: str, username: str, password: str) -> None:
+    """Reads one patron's account."""
+
+    def __init__(
+        self, session: aiohttp.ClientSession, base_url: str, username: str, password: str
+    ) -> None:
+        """Set up the client. The session must not be shared, as its cookies hold the login."""
+        self._session = session
         self._base_url = base_url.rstrip("/")
         self._username = username
         self._password = password
-        self._session: aiohttp.ClientSession | None = None
-        self.patron_name: str = ""
-
-    async def _get_session(self) -> aiohttp.ClientSession:
-        if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession(
-                cookie_jar=aiohttp.CookieJar(),
-                headers=_HEADERS,
-            )
-        return self._session
-
-    async def close(self) -> None:
-        if self._session and not self._session.closed:
-            await self._session.close()
 
     async def _request(
         self, method: str, path: str, params: dict[str, str], data: dict[str, str] | None = None
     ) -> dict[str, Any]:
         """Make a request and return its JSON, raising only this module's errors."""
-        session = await self._get_session()
         try:
-            async with session.request(
-                method, f"{self._base_url}{path}", params=params, data=data
+            async with self._session.request(
+                method, f"{self._base_url}{path}", params=params, data=data, headers=_HEADERS
             ) as resp:
                 if resp.headers.get("cf-mitigated") == "challenge":
                     raise AspenDiscoveryBlockedError("the site requires a browser check")
@@ -183,17 +186,18 @@ class AspenDiscoveryClient:
         if not result.get("success"):
             raise AspenDiscoveryAuthError("Invalid credentials")
 
-        self.patron_name = result.get("name", "Library patron")
-        return self.patron_name
+        name: str = result.get("name", "Library patron")
+        return name
 
     async def get_ils_summary(self) -> dict[str, Any]:
         """Fetch ILS account summary with checkout, hold and fine counts."""
         data = await self._request("GET", "/MyAccount/AJAX", {"method": "getMenuDataIls"})
         if not data.get("success"):
             raise AspenDiscoveryConnectionError("the library did not return an account summary")
-        return data.get("summary", {})
+        summary: dict[str, Any] = data.get("summary", {})
+        return summary
 
-    async def get_checkouts(self) -> list[dict[str, Any]] | None:
+    async def get_checkouts(self) -> list[Checkout] | None:
         """Fetch detailed checkout list with per-item due dates.
 
         Tries the JSON UserAPI first; falls back to parsing the session-based
@@ -212,7 +216,7 @@ class AspenDiscoveryClient:
                 return result
         return None
 
-    async def _get_checkouts_via_api(self) -> list[dict[str, Any]] | None:
+    async def _get_checkouts_via_api(self) -> list[Checkout] | None:
         """JSON UserAPI path."""
         data = await self._request(
             "POST",
@@ -223,9 +227,17 @@ class AspenDiscoveryClient:
         result = data.get("result", data)
         if not result.get("success"):
             return None
-        return result.get("checkedOutItems", [])
+        return [
+            Checkout(
+                title=item.get("title") or "Library item",
+                due=dt_util.as_local(dt_util.utc_from_timestamp(int(item["dueDate"]))).date(),
+                author=item.get("author") or "",
+            )
+            for item in result.get("checkedOutItems", [])
+            if item.get("dueDate")
+        ]
 
-    async def _get_checkouts_via_ajax(self) -> list[dict[str, Any]] | None:
+    async def _get_checkouts_via_ajax(self) -> list[Checkout] | None:
         """Session AJAX path — parses the HTML fragment returned by getCheckouts."""
         data = await self._request(
             "GET", "/MyAccount/AJAX", {"method": "getCheckouts", "source": "ils"}
@@ -238,8 +250,8 @@ class AspenDiscoveryClient:
         _LOGGER.debug("Parsed %d checkouts from AJAX HTML", len(parser.results))
         return parser.results
 
-    async def renew_all(self) -> dict[str, Any]:
-        """Renew all eligible checkouts, returning whether any were and the library's messages."""
+    async def renew_all(self) -> RenewalResult:
+        """Renew everything the library allows."""
         data = await self._request(
             "POST",
             "/API/UserAPI",
@@ -255,7 +267,7 @@ class AspenDiscoveryClient:
             if not result.get("confirmRenewalFee"):
                 raise AspenDiscoveryConnectionError("the library rejected the request")
             messages = result.get("message", [])
-        return {
-            "success": bool(result.get("success")),
-            "messages": messages if isinstance(messages, list) else [messages],
-        }
+        return RenewalResult(
+            success=bool(result.get("success")),
+            messages=messages if isinstance(messages, list) else [messages],
+        )

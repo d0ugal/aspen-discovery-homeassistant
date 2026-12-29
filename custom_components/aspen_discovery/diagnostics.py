@@ -8,18 +8,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
-from .const import DOMAIN
-from .coordinator import AspenDiscoveryCoordinator
+from .coordinator import AspenDiscoveryConfigEntry
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: AspenDiscoveryConfigEntry
 ) -> dict[str, Any]:
-    coordinator: AspenDiscoveryCoordinator = hass.data[DOMAIN][entry.entry_id]
+    """Return the state of the account's data."""
+    coordinator = entry.runtime_data
     err = coordinator.last_exception
     data = coordinator.data
     return {

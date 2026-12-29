@@ -1,3 +1,5 @@
+"""Sensor platform for the Aspen Discovery integration."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,19 +9,22 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.typing import StateType
 
-from .const import DOMAIN
-from .coordinator import AspenDiscoveryCoordinator
+from .coordinator import AspenDiscoveryConfigEntry, AspenDiscoveryCoordinator
+from .entity import AspenDiscoveryEntity
+
+# The coordinator does the fetching.
+PARALLEL_UPDATES = 0
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class AspenSensorEntityDescription(SensorEntityDescription):
-    summary_key: str = ""
+    """A sensor for one of the numbers in the account summary."""
+
+    summary_key: str
 
 
 SENSOR_DESCRIPTIONS: tuple[AspenSensorEntityDescription, ...] = (
@@ -67,36 +72,31 @@ SENSOR_DESCRIPTIONS: tuple[AspenSensorEntityDescription, ...] = (
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: AspenDiscoveryConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coordinator: AspenDiscoveryCoordinator = hass.data[DOMAIN][entry.entry_id]
+    """Add the sensors."""
     async_add_entities(
-        AspenDiscoverySensor(coordinator, entry, description) for description in SENSOR_DESCRIPTIONS
+        SummarySensor(entry.runtime_data, description) for description in SENSOR_DESCRIPTIONS
     )
 
 
-class AspenDiscoverySensor(CoordinatorEntity[AspenDiscoveryCoordinator], SensorEntity):
-    _attr_has_entity_name = True
+class SummarySensor(AspenDiscoveryEntity, SensorEntity):
+    """One of the numbers in the account summary."""
+
     entity_description: AspenSensorEntityDescription
 
     def __init__(
-        self,
-        coordinator: AspenDiscoveryCoordinator,
-        entry: ConfigEntry,
-        description: AspenSensorEntityDescription,
+        self, coordinator: AspenDiscoveryCoordinator, description: AspenSensorEntityDescription
     ) -> None:
-        super().__init__(coordinator)
+        """Set up the sensor from its description."""
+        super().__init__(coordinator, description.key)
         self.entity_description = description
-        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name=entry.title,
-            manufacturer="Aspen Discovery",
-        )
 
     @property
-    def native_value(self) -> int | float | None:
+    def native_value(self) -> StateType:
+        """Return the number, if the library provides it."""
         if not self.coordinator.data:
             return None
-        return self.coordinator.data.summary.get(self.entity_description.summary_key)
+        value: StateType = self.coordinator.data.summary.get(self.entity_description.summary_key)
+        return value
