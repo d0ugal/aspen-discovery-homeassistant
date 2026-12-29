@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.0](https://github.com/d0ugal/aspen-discovery-homeassistant/compare/v0.1.0...v0.2.0) (2026-12-29)
+
+
+### Features
+
+* add a next due date sensor, and make names translatable ([e5c6318](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/e5c63188d3d4f7193b5f9d02b605a189d4974a49))
+* let users name each account, and change it later ([1df0d30](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/1df0d30b53a8f8a848023febbc0afc78d94b55cb))
+
+
+### Bug Fixes
+
+* **deps:** update dependency habluetooth to v10 ([#51](https://github.com/d0ugal/aspen-discovery-homeassistant/issues/51)) ([07bcb29](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/07bcb2929d393fd4553a48f1e899582d4e36fa84))
+
+
+### Documentation
+
+* rewrite the README and track the integration quality scale ([f5af6be](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/f5af6be74ba2ef3d6a07dc1e8fae9ba725542dee))
+
 ## [0.1.0](https://github.com/d0ugal/aspen-discovery-homeassistant/compare/v0.0.5...v0.1.0) (2026-12-29)
 
 
