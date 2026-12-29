@@ -9,7 +9,7 @@ dependencies = []
 dev = [
     "pytest-homeassistant-custom-component",
     # Its fixtures patch Home Assistant's version, which it does not pin.
-    "habluetooth<8",
+    "habluetooth<11",
     "mypy",
 ]
 
