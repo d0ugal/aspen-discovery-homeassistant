@@ -29,3 +29,7 @@ You will need:
 Some libraries put their catalogue behind a check that only web browsers can pass, such as Cloudflare's "Just a moment…" page. No request from Home Assistant can get through, whatever your card number and PIN.
 
 The integration does not try to get around this. Ask your library, or whoever hosts its catalogue, to allow access to the Aspen Discovery API. The integration checks every 3 hours and recovers by itself.
+
+### Reporting a problem
+
+Open the integration under **Settings → Devices & Services** and choose **Download diagnostics** from its menu. The integration's own section leaves out your name, card number, PIN, library and book titles. Home Assistant adds general details about your system, so check the file before posting it.
