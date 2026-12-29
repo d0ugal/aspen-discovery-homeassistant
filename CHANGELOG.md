@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/d0ugal/aspen-discovery-homeassistant/compare/v0.2.0...v0.2.1) (2026-12-29)
+
+
+### Documentation
+
+* explain that the development library is blocking access ([8cf7196](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/8cf719644b05a6d4e8d9c16cf406e0a7b7dae507))
+
 ## [0.2.0](https://github.com/d0ugal/aspen-discovery-homeassistant/compare/v0.1.0...v0.2.0) (2026-12-29)
 
 
