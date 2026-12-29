@@ -3,6 +3,10 @@
 import sys
 import types
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, timezone
+
+# Behind UTC, where mixing up time zones gives the previous day.
+LOCAL_TIME_ZONE = timezone(timedelta(hours=-5))
 
 
 def _add(name: str, **attrs) -> None:
@@ -74,6 +78,13 @@ _add(
     CoordinatorEntity=_CoordinatorEntity,
     DataUpdateCoordinator=_DataUpdateCoordinator,
     UpdateFailed=type("UpdateFailed", (Exception,), {}),
+)
+_add("homeassistant.util")
+_add(
+    "homeassistant.util.dt",
+    now=lambda: datetime.now(LOCAL_TIME_ZONE),
+    as_local=lambda value: value.astimezone(LOCAL_TIME_ZONE),
+    utc_from_timestamp=lambda timestamp: datetime.fromtimestamp(timestamp, UTC),
 )
 _add("homeassistant.components")
 _add(
