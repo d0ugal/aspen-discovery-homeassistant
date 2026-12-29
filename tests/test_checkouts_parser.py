@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from custom_components.aspen_discovery.api import _CheckoutsParser
+from custom_components.aspen_discovery.api import Checkout, _CheckoutsParser
 
 
 def _checkout(title, due, css=""):
@@ -25,22 +25,14 @@ def _parse(html):
     return parser.results
 
 
-def test_reads_title_due_date_and_overdue():
+def test_reads_the_title_and_due_date():
     results = _parse(
         _checkout("Book One", "May  4, 2025") + _checkout("Book Two", "Apr 2, 2025", "bg-overdue")
     )
 
     assert results == [
-        {
-            "title": "Book One",
-            "dueDate": date(2025, 5, 4),
-            "overdue": False,
-        },
-        {
-            "title": "Book Two",
-            "dueDate": date(2025, 4, 2),
-            "overdue": True,
-        },
+        Checkout("Book One", date(2025, 5, 4)),
+        Checkout("Book Two", date(2025, 4, 2)),
     ]
 
 

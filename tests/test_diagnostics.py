@@ -1,51 +1,38 @@
-"""Unit tests for diagnostics, which end up in public bug reports."""
+"""Tests for diagnostics, which end up in public bug reports."""
 
-import asyncio
+from __future__ import annotations
+
 import json
-from datetime import timedelta
-from types import SimpleNamespace
 
 import pytest
-from homeassistant.helpers.update_coordinator import UpdateFailed
-
-from custom_components.aspen_discovery.const import DOMAIN
-from custom_components.aspen_discovery.coordinator import AspenDiscoveryData
-from custom_components.aspen_discovery.diagnostics import async_get_config_entry_diagnostics
-
-ENTRY = SimpleNamespace(
-    entry_id="entry1",
-    title="Private Name @ private.example.org",
-    data={"url": "https://private.example.org", "username": "PRIVATE", "password": "PRIVATE"},
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.components.diagnostics import (
+    get_diagnostics_for_config_entry,
 )
+from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
+from syrupy.assertion import SnapshotAssertion
+
+from .conftest import Library
 
 
-def _diagnostics(data, error=None):
-    coordinator = SimpleNamespace(
-        data=data,
-        last_exception=error,
-        last_update_success=error is None,
-        update_interval=timedelta(hours=3),
-    )
-    hass = SimpleNamespace(data={DOMAIN: {"entry1": coordinator}})
-    return asyncio.run(async_get_config_entry_diagnostics(hass, ENTRY))
+@pytest.mark.parametrize("working", [True, False])
+async def test_reports_counts_without_personal_details(
+    hass: HomeAssistant,
+    setup,
+    library: Library,
+    entry: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+    snapshot: SnapshotAssertion,
+    working: bool,
+) -> None:
+    if not working:
+        library.respond(status=500)
+    await setup(entry)
 
+    result = await get_diagnostics_for_config_entry(hass, hass_client, entry)
 
-def test_reports_counts_without_personal_details():
-    result = _diagnostics(AspenDiscoveryData({"totalFines": 12.34}, [{"title": "Private"}]))
-
-    assert result["summary_fields"] == ["totalFines"]
-    assert result["checkouts"] == 1
+    assert result == snapshot
     dumped = json.dumps(result).lower()
-    assert "private" not in dumped
-    assert "12.34" not in dumped
-
-
-@pytest.mark.parametrize(
-    ("error", "expected"),
-    [(UpdateFailed("HTTP 500"), "HTTP 500"), (ValueError("https://private"), "ValueError")],
-)
-def test_reports_the_last_error(error, expected):
-    result = _diagnostics(None, error)
-
-    assert result["last_error"] == expected
-    assert result["checkouts"] is None
+    for private in ("private", "card1", "secret", "example.org", "1.5"):
+        assert private not in dumped

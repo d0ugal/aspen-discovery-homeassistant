@@ -1,7 +1,17 @@
 [project]
 name = "aspen-discovery-homeassistant"
 version = "0.1.0"
+requires-python = ">=3.14.2"
 dependencies = []
+
+[project.optional-dependencies]
+# Includes the matching version of Home Assistant, which the tests run in.
+dev = [
+    "pytest-homeassistant-custom-component",
+    # Its fixtures patch Home Assistant's version, which it does not pin.
+    "habluetooth<8",
+    "mypy",
+]
 
 [tool.ruff]
 target-version = "py312"
@@ -16,15 +26,30 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = ["custom_components.aspen_discovery"]
+known-third-party = ["homeassistant"]
 
 [tool.ruff.format]
 quote-style = "double"
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+
+[tool.coverage.run]
+branch = true
+source = ["custom_components/aspen_discovery"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.mypy]
+strict = true
+files = ["custom_components"]
+enable_error_code = ["ignore-without-code", "redundant-self", "truthy-iterable"]
+
 [tool.pyright]
-pythonVersion = "3.12"
-include = ["custom_components/aspen_discovery"]
-typeCheckingMode = "basic"
-reportMissingImports = "warning"
-reportMissingModuleSource = "none"
-reportGeneralTypeIssues = "none"
-reportCallIssue = "none"
+include = ["custom_components"]
+# Home Assistant's properties are cached ones, which pyright does not let you override.
+reportIncompatibleVariableOverride = false
