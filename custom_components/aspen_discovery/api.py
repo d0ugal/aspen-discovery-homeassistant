@@ -174,8 +174,8 @@ class AspenDiscoveryClient:
             raise AspenDiscoveryConnectionError("unexpected response")
         return result
 
-    async def login(self) -> str:
-        """Login via AJAX and return the patron's display name."""
+    async def login(self) -> None:
+        """Log in, which stores a cookie in the session."""
         data = await self._request(
             "POST",
             "/AJAX/JSON",
@@ -185,9 +185,6 @@ class AspenDiscoveryClient:
         result = data.get("result", {})
         if not result.get("success"):
             raise AspenDiscoveryAuthError("Invalid credentials")
-
-        name: str = result.get("name", "Library patron")
-        return name
 
     async def get_ils_summary(self) -> dict[str, Any]:
         """Fetch ILS account summary with checkout, hold and fine counts."""
