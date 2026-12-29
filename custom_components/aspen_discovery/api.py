@@ -25,6 +25,14 @@ class AspenDiscoveryConnectionError(Exception):
     pass
 
 
+class AspenDiscoveryForbiddenError(AspenDiscoveryConnectionError):
+    """The library refused the request."""
+
+
+class AspenDiscoveryBlockedError(AspenDiscoveryConnectionError):
+    """The library only allows web browsers, so no request can succeed."""
+
+
 class _CheckoutsParser(HTMLParser):
     """Extract checkout records from the HTML fragment returned by getCheckouts AJAX.
 
@@ -141,24 +149,39 @@ class AspenDiscoveryClient:
         if self._session and not self._session.closed:
             await self._session.close()
 
-    async def login(self) -> str:
-        """Login via AJAX and return the patron's display name."""
+    async def _request(
+        self, method: str, path: str, params: dict[str, str], data: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        """Make a request and return its JSON, raising only this module's errors."""
         session = await self._get_session()
         try:
-            async with session.post(
-                f"{self._base_url}/AJAX/JSON",
-                params={"method": "loginUser"},
-                data={
-                    "username": self._username,
-                    "password": self._password,
-                    "rememberMe": "false",
-                },
+            async with session.request(
+                method, f"{self._base_url}{path}", params=params, data=data
             ) as resp:
+                if resp.headers.get("cf-mitigated") == "challenge":
+                    raise AspenDiscoveryBlockedError("the site requires a browser check")
+                if resp.status in (401, 403):
+                    raise AspenDiscoveryForbiddenError(f"HTTP {resp.status}")
                 resp.raise_for_status()
-                data = await resp.json(content_type=None)
-        except aiohttp.ClientError as err:
-            raise AspenDiscoveryConnectionError(str(err)) from err
+                result = await resp.json(content_type=None)
+        except aiohttp.ClientResponseError as err:
+            raise AspenDiscoveryConnectionError(f"HTTP {err.status}") from err
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise AspenDiscoveryConnectionError(type(err).__name__) from err
+        except ValueError as err:
+            raise AspenDiscoveryConnectionError("the response was not JSON") from err
+        if not isinstance(result, dict):
+            raise AspenDiscoveryConnectionError("unexpected response")
+        return result
 
+    async def login(self) -> str:
+        """Login via AJAX and return the patron's display name."""
+        data = await self._request(
+            "POST",
+            "/AJAX/JSON",
+            {"method": "loginUser"},
+            {"username": self._username, "password": self._password, "rememberMe": "false"},
+        )
         result = data.get("result", {})
         if not result.get("success"):
             raise AspenDiscoveryAuthError("Invalid credentials")
@@ -168,77 +191,50 @@ class AspenDiscoveryClient:
 
     async def get_ils_summary(self) -> dict[str, Any]:
         """Fetch ILS account summary with checkout, hold and fine counts."""
-        session = await self._get_session()
-        try:
-            async with session.get(
-                f"{self._base_url}/MyAccount/AJAX",
-                params={"method": "getMenuDataIls"},
-            ) as resp:
-                resp.raise_for_status()
-                data = await resp.json(content_type=None)
-        except aiohttp.ClientError as err:
-            raise AspenDiscoveryConnectionError(str(err)) from err
-
+        data = await self._request("GET", "/MyAccount/AJAX", {"method": "getMenuDataIls"})
         if not data.get("success"):
-            return {}
+            raise AspenDiscoveryConnectionError("the library did not return an account summary")
         return data.get("summary", {})
 
-    async def get_checkouts(self) -> list[dict[str, Any]]:
+    async def get_checkouts(self) -> list[dict[str, Any]] | None:
         """Fetch detailed checkout list with per-item due dates.
 
         Tries the JSON UserAPI first; falls back to parsing the session-based
-        AJAX HTML response for libraries that block UserAPI by IP.
+        AJAX HTML response for libraries that block UserAPI by IP. Returns None
+        if neither works, so that missing data is not mistaken for no checkouts.
         """
-        result = await self._get_checkouts_via_api()
-        if result is not None:
-            return result
-        return await self._get_checkouts_via_ajax()
+        for fetch in (self._get_checkouts_via_api, self._get_checkouts_via_ajax):
+            try:
+                result = await fetch()
+            except AspenDiscoveryBlockedError:
+                raise
+            except AspenDiscoveryConnectionError as err:
+                _LOGGER.debug("Checkout fetch failed: %s", err)
+                continue
+            if result is not None:
+                return result
+        return None
 
     async def _get_checkouts_via_api(self) -> list[dict[str, Any]] | None:
-        """JSON UserAPI path — returns None if the endpoint is blocked."""
-        session = await self._get_session()
-        try:
-            async with session.post(
-                f"{self._base_url}/API/UserAPI",
-                params={"method": "getPatronCheckedOutItems"},
-                data={
-                    "username": self._username,
-                    "password": self._password,
-                    "source": "ils",
-                },
-            ) as resp:
-                if resp.status in (403, 401):
-                    _LOGGER.debug("UserAPI blocked (status %s), falling back to AJAX", resp.status)
-                    return None
-                resp.raise_for_status()
-                data = await resp.json(content_type=None)
-        except aiohttp.ClientError as err:
-            _LOGGER.debug("UserAPI fetch failed: %s", err)
-            return None
-
+        """JSON UserAPI path."""
+        data = await self._request(
+            "POST",
+            "/API/UserAPI",
+            {"method": "getPatronCheckedOutItems"},
+            {"username": self._username, "password": self._password, "source": "ils"},
+        )
         result = data.get("result", data)
         if not result.get("success"):
             return None
         return result.get("checkedOutItems", [])
 
-    async def _get_checkouts_via_ajax(self) -> list[dict[str, Any]]:
+    async def _get_checkouts_via_ajax(self) -> list[dict[str, Any]] | None:
         """Session AJAX path — parses the HTML fragment returned by getCheckouts."""
-        session = await self._get_session()
-        try:
-            async with session.get(
-                f"{self._base_url}/MyAccount/AJAX",
-                params={"method": "getCheckouts", "source": "ils"},
-            ) as resp:
-                if resp.status in (403, 401):
-                    return []
-                resp.raise_for_status()
-                data = await resp.json(content_type=None)
-        except aiohttp.ClientError as err:
-            _LOGGER.debug("AJAX checkout fetch failed: %s", err)
-            return []
-
+        data = await self._request(
+            "GET", "/MyAccount/AJAX", {"method": "getCheckouts", "source": "ils"}
+        )
         if not data.get("success"):
-            return []
+            return None
 
         parser = _CheckoutsParser()
         parser.feed(data.get("checkouts", ""))
@@ -247,19 +243,10 @@ class AspenDiscoveryClient:
 
     async def renew_all(self) -> dict[str, Any]:
         """Renew all eligible checkouts. Returns the API response dict."""
-        session = await self._get_session()
-        try:
-            async with session.post(
-                f"{self._base_url}/API/UserAPI",
-                params={"method": "renewAll"},
-                data={
-                    "username": self._username,
-                    "password": self._password,
-                },
-            ) as resp:
-                resp.raise_for_status()
-                data = await resp.json(content_type=None)
-        except aiohttp.ClientError as err:
-            raise AspenDiscoveryConnectionError(str(err)) from err
-
+        data = await self._request(
+            "POST",
+            "/API/UserAPI",
+            {"method": "renewAll"},
+            {"username": self._username, "password": self._password},
+        )
         return data.get("result", data)

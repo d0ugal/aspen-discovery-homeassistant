@@ -16,10 +16,17 @@
         "error": {
             "cannot_connect": "Unable to connect to the library catalogue",
             "invalid_auth": "Invalid library card number or PIN",
-            "unknown": "Unexpected error"
+            "unknown": "Unexpected error",
+            "library_blocked": "This library's website only allows web browsers, so Home Assistant cannot sign in. Ask the library to allow access for apps."
         },
         "abort": {
             "already_configured": "This account is already configured"
+        }
+    },
+    "issues": {
+        "library_blocked": {
+            "title": "{library} is blocking Home Assistant",
+            "description": "The library catalogue at {library} now checks that visitors are using a web browser, so Home Assistant cannot sign in. Your card number and PIN are not the problem.\n\nOnly the library can change this. Ask them, or whoever hosts their catalogue, to allow access to the Aspen Discovery API. This message goes away by itself once access works again."
         }
     }
 }

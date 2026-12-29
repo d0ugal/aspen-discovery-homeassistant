@@ -97,4 +97,6 @@ class AspenDiscoverySensor(CoordinatorEntity[AspenDiscoveryCoordinator], SensorE
 
     @property
     def native_value(self) -> int | float | None:
+        if not self.coordinator.data:
+            return None
         return self.coordinator.data.summary.get(self.entity_description.summary_key)

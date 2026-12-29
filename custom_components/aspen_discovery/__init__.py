@@ -16,7 +16,10 @@ PLATFORMS = ["sensor", "calendar"]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = AspenDiscoveryCoordinator(hass, entry)
-    await coordinator.async_config_entry_first_refresh()
+    # Set up even if this fails: the entities show as unavailable until the
+    # coordinator's next attempt, rather than Home Assistant retrying the whole
+    # setup, and so the login, every few minutes for as long as the library is down.
+    await coordinator.async_refresh()
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
@@ -48,6 +51,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if unload_ok:
         coordinator: AspenDiscoveryCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
+        coordinator.async_clear_issue()
         await coordinator.client.close()
 
         if not hass.data[DOMAIN]:

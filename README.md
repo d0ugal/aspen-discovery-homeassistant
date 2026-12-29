@@ -21,3 +21,11 @@ You will need:
 - Your library catalogue URL (e.g. `https://catalog.yourlibrary.org`)
 - Your library card number
 - Your PIN / password
+
+## Troubleshooting
+
+### "The library is blocking Home Assistant"
+
+Some libraries put their catalogue behind a check that only web browsers can pass, such as Cloudflare's "Just a moment…" page. No request from Home Assistant can get through, whatever your card number and PIN.
+
+The integration does not try to get around this. Ask your library, or whoever hosts its catalogue, to allow access to the Aspen Discovery API. The integration checks every 3 hours and recovers by itself.

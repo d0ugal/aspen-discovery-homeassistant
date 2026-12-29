@@ -2,6 +2,7 @@
 
 import sys
 import types
+from dataclasses import dataclass
 
 
 def _add(name: str, **attrs) -> None:
@@ -42,9 +43,13 @@ class _ConfigFlow:
         pass
 
 
+@dataclass(frozen=True, kw_only=True)
 class _SensorEntityDescription:
-    def __init_subclass__(cls, **kwargs):
-        pass
+    key: str
+    name: str | None = None
+    icon: str | None = None
+    native_unit_of_measurement: str | None = None
+    state_class: str | None = None
 
 
 _add("homeassistant")
@@ -57,6 +62,12 @@ _add(
 )
 _add("homeassistant.helpers")
 _add("homeassistant.helpers.device_registry", DeviceInfo=dict)
+_add(
+    "homeassistant.helpers.issue_registry",
+    IssueSeverity=types.SimpleNamespace(WARNING="warning"),
+    async_create_issue=lambda *args, **kwargs: None,
+    async_delete_issue=lambda *args, **kwargs: None,
+)
 _add("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
 _add(
     "homeassistant.helpers.update_coordinator",
@@ -69,5 +80,11 @@ _add(
     "homeassistant.components.calendar",
     CalendarEntity=type("CalendarEntity", (), {}),
     CalendarEvent=dict,
+)
+_add(
+    "homeassistant.components.sensor",
+    SensorEntity=type("SensorEntity", (), {}),
+    SensorEntityDescription=_SensorEntityDescription,
+    SensorStateClass=types.SimpleNamespace(MEASUREMENT="measurement"),
 )
 _add("voluptuous", Schema=lambda schema: schema, Required=lambda key, **kwargs: key)
