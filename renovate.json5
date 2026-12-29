@@ -6,4 +6,11 @@
   forkProcessing: 'enabled',
   automerge: true,
   timezone: 'Europe/London',
+  packageRules: [
+    {
+      description: 'Must match the version of Home Assistant that the tests run in',
+      matchPackageNames: ['habluetooth'],
+      enabled: false,
+    },
+  ],
 }
