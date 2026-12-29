@@ -4,6 +4,9 @@ A [Home Assistant](https://www.home-assistant.io/) integration for libraries who
 
 It is not made or endorsed by Aspen Discovery or any library. Some libraries [block it](#the-library-is-blocking-home-assistant).
 
+> [!NOTE]
+> **December 2026:** the library this was developed with now blocks it, along with any other app that is not a web browser. The latest version has only been tested against a stand-in for a library, and new features are on hold until access returns. It should still work with libraries that do not block it. If you use it with one, [please say how it goes](https://github.com/d0ugal/aspen-discovery-homeassistant/issues).
+
 ## What you can do with it
 
 - Get reminded the evening before books are due
