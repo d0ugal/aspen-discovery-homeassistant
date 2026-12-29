@@ -239,11 +239,23 @@ class AspenDiscoveryClient:
         return parser.results
 
     async def renew_all(self) -> dict[str, Any]:
-        """Renew all eligible checkouts. Returns the API response dict."""
+        """Renew all eligible checkouts, returning whether any were and the library's messages."""
         data = await self._request(
             "POST",
             "/API/UserAPI",
             {"method": "renewAll"},
             {"username": self._username, "password": self._password},
         )
-        return data.get("result", data)
+        result = data.get("result", data)
+        if not isinstance(result, dict):
+            raise AspenDiscoveryConnectionError("unexpected response")
+        # Aspen uses "message" when a renewal fee needs confirming, or the login failed.
+        messages = result.get("renewalMessage")
+        if messages is None:
+            if not result.get("confirmRenewalFee"):
+                raise AspenDiscoveryConnectionError("the library rejected the request")
+            messages = result.get("message", [])
+        return {
+            "success": bool(result.get("success")),
+            "messages": messages if isinstance(messages, list) else [messages],
+        }

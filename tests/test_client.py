@@ -84,3 +84,29 @@ def test_unavailable_checkouts_are_not_reported_as_none_borrowed():
     responses = {"getPatronCheckedOutItems": _forbidden, "getCheckouts": _forbidden}
 
     assert _run(responses, lambda client: client.get_checkouts()) is None
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (
+            {"success": True, "title": "Renewed", "renewalMessage": ["1 of 2 titles were renewed"]},
+            {"success": True, "messages": ["1 of 2 titles were renewed"]},
+        ),
+        (
+            {"success": False, "confirmRenewalFee": True, "message": "There is a fee"},
+            {"success": False, "messages": ["There is a fee"]},
+        ),
+    ],
+)
+def test_renew_all(result, expected):
+    responses = {"renewAll": _json({"result": result})}
+
+    assert _run(responses, lambda client: client.renew_all()) == expected
+
+
+def test_renew_all_with_a_rejected_login():
+    responses = {"renewAll": _json({"result": {"success": False, "message": "Login unsuccessful"}})}
+
+    with pytest.raises(AspenDiscoveryConnectionError):
+        _run(responses, lambda client: client.renew_all())

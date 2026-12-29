@@ -1,3 +1,10 @@
 renew_all:
   name: Renew all checkouts
-  description: Renew all eligible library items across all configured Aspen Discovery accounts.
+  description: Renew all eligible library items. Can return the library's response for each account.
+  fields:
+    config_entry_id:
+      name: Account
+      description: The library account to renew. Leave empty for all of them.
+      selector:
+        config_entry:
+          integration: aspen_discovery

@@ -6,7 +6,7 @@ A [Home Assistant](https://www.home-assistant.io/) integration for [Aspen Discov
 
 - **Sensors**: books checked out, books overdue, holds ready to collect, holds waiting, outstanding fines
 - **Calendar**: due dates for each checked-out item
-- **Service**: `aspen_discovery.renew_all` to renew all eligible checkouts
+- **Service**: `aspen_discovery.renew_all` to renew all eligible checkouts, for one account or all of them. It can return the library's response, which may include book titles, and fails with an error if an account could not be reached
 - **Multiple accounts**: add one entry per library account
 
 ## Installation
