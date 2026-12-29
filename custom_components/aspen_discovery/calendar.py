@@ -29,7 +29,7 @@ async def async_setup_entry(
 class DueDatesCalendar(AspenDiscoveryEntity, CalendarEntity):
     """When each item is due back."""
 
-    _attr_name = "Due dates"
+    _attr_translation_key = "due_dates"
 
     @property
     def available(self) -> bool:

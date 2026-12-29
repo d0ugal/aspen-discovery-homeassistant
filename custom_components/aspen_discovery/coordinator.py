@@ -70,7 +70,9 @@ class AspenDiscoveryCoordinator(DataUpdateCoordinator[AspenDiscoveryData]):
         try:
             data = await self._fetch()
         except AspenDiscoveryAuthError as err:
-            raise ConfigEntryAuthFailed("Invalid library card number or PIN") from err
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="invalid_auth"
+            ) from err
         except AspenDiscoveryBlockedError as err:
             # Not worth retrying early: only the library can lift the block.
             self.update_interval = UPDATE_INTERVAL
@@ -83,10 +85,16 @@ class AspenDiscoveryCoordinator(DataUpdateCoordinator[AspenDiscoveryData]):
                 translation_key="library_blocked",
                 translation_placeholders={"library": self._library},
             )
-            raise UpdateFailed("The library's website is blocking Home Assistant") from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN, translation_key="library_blocked"
+            ) from err
         except AspenDiscoveryConnectionError as err:
             self.update_interval = RETRY_INTERVAL
-            raise UpdateFailed(f"Cannot connect to library: {err}") from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
         self.update_interval = UPDATE_INTERVAL
         self.async_clear_issue()

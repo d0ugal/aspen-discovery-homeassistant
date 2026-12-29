@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
+from typing import Any
 
 from homeassistant.components.sensor import (
+    SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
     SensorStateClass,
@@ -12,6 +15,7 @@ from homeassistant.components.sensor import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 
 from .coordinator import AspenDiscoveryConfigEntry, AspenDiscoveryCoordinator
 from .entity import AspenDiscoveryEntity
@@ -30,40 +34,31 @@ class AspenSensorEntityDescription(SensorEntityDescription):
 SENSOR_DESCRIPTIONS: tuple[AspenSensorEntityDescription, ...] = (
     AspenSensorEntityDescription(
         key="checked_out",
-        name="Books checked out",
-        icon="mdi:book-open",
-        native_unit_of_measurement="books",
+        translation_key="checked_out",
         state_class=SensorStateClass.MEASUREMENT,
         summary_key="numCheckedOut",
     ),
     AspenSensorEntityDescription(
         key="overdue",
-        name="Books overdue",
-        icon="mdi:book-alert",
-        native_unit_of_measurement="books",
+        translation_key="overdue",
         state_class=SensorStateClass.MEASUREMENT,
         summary_key="numOverdue",
     ),
     AspenSensorEntityDescription(
         key="holds_ready",
-        name="Holds ready to collect",
-        icon="mdi:book-check",
-        native_unit_of_measurement="holds",
+        translation_key="holds_ready",
         state_class=SensorStateClass.MEASUREMENT,
         summary_key="numAvailableHolds",
     ),
     AspenSensorEntityDescription(
         key="holds_waiting",
-        name="Holds waiting",
-        icon="mdi:book-clock",
-        native_unit_of_measurement="holds",
+        translation_key="holds_waiting",
         state_class=SensorStateClass.MEASUREMENT,
         summary_key="numUnavailableHolds",
     ),
     AspenSensorEntityDescription(
         key="fines",
-        name="Outstanding fines",
-        icon="mdi:cash",
+        translation_key="fines",
         state_class=SensorStateClass.MEASUREMENT,
         summary_key="totalFines",
     ),
@@ -76,8 +71,12 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the sensors."""
+    coordinator = entry.runtime_data
     async_add_entities(
-        SummarySensor(entry.runtime_data, description) for description in SENSOR_DESCRIPTIONS
+        [
+            *(SummarySensor(coordinator, description) for description in SENSOR_DESCRIPTIONS),
+            NextDueSensor(coordinator, "next_due"),
+        ]
     )
 
 
@@ -100,3 +99,38 @@ class SummarySensor(AspenDiscoveryEntity, SensorEntity):
             return None
         value: StateType = self.coordinator.data.summary.get(self.entity_description.summary_key)
         return value
+
+
+class NextDueSensor(AspenDiscoveryEntity, SensorEntity):
+    """When something is next due back, or was if it is overdue.
+
+    What people read is private, so this only says how many items, not which.
+    """
+
+    _attr_translation_key = "next_due"
+    _attr_device_class = SensorDeviceClass.DATE
+
+    @property
+    def available(self) -> bool:
+        """Return whether the library listed the checkouts."""
+        return super().available and self.coordinator.data.checkouts is not None
+
+    @property
+    def native_value(self) -> date | None:
+        """Return the earliest due date."""
+        return min(self._due_dates(), default=None)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return how much is due then, and how soon it is."""
+        due = self.native_value
+        if due is None:
+            return {}
+        return {
+            "items": self._due_dates().count(due),
+            "days_until": (due - dt_util.now().date()).days,
+        }
+
+    def _due_dates(self) -> list[date]:
+        data = self.coordinator.data
+        return [checkout.due for checkout in (data.checkouts if data else None) or []]

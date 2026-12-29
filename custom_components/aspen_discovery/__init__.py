@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
@@ -30,6 +33,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: AspenDiscoveryConfigEntr
     await coordinator.async_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # The time left, and where overdue items appear, depend on today's date.
+    @callback
+    def _date_changed(_now: datetime) -> None:
+        coordinator.async_update_listeners()
+
+    entry.async_on_unload(async_track_time_change(hass, _date_changed, hour=0, minute=0, second=0))
     return True
 
 

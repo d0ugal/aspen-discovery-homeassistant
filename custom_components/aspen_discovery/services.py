@@ -59,7 +59,12 @@ async def _async_renew_all(call: ServiceCall) -> ServiceResponse:
     # Only after trying every account, so one failure does not stop the others.
     if errors:
         raise HomeAssistantError(
-            f"Could not renew for {len(errors)} of {len(entries)} library accounts: "
-            + ", ".join(sorted(set(errors)))
+            translation_domain=DOMAIN,
+            translation_key="renew_failed",
+            translation_placeholders={
+                "failed": str(len(errors)),
+                "total": str(len(entries)),
+                "errors": ", ".join(sorted(set(errors))),
+            },
         )
     return {"accounts": results}
