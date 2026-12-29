@@ -9,9 +9,10 @@ from urllib.parse import urlparse
 
 import probatio
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
+from homeassistant.const import CONF_NAME, CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .api import (
     AspenDiscoveryAuthError,
@@ -23,13 +24,30 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-STEP_USER_DATA_SCHEMA = probatio.Schema(
+DEFAULT_NAME = "Library"
+EXAMPLE_URL = "https://catalogue.example.org"
+
+_URL = TextSelector(TextSelectorConfig(type=TextSelectorType.URL))
+_PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+_USER_SCHEMA = probatio.Schema(
     {
-        probatio.Required(CONF_URL): str,
-        probatio.Required(CONF_USERNAME): str,
-        probatio.Required(CONF_PASSWORD): str,
+        probatio.Required(CONF_NAME, default=DEFAULT_NAME): TextSelector(),
+        probatio.Required(CONF_URL): _URL,
+        probatio.Required(CONF_USERNAME): TextSelector(),
+        probatio.Required(CONF_PASSWORD): _PASSWORD,
     }
 )
+_RECONFIGURE_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_URL): _URL,
+        probatio.Required(CONF_PASSWORD): _PASSWORD,
+    }
+)
+_REAUTH_SCHEMA = probatio.Schema({probatio.Required(CONF_PASSWORD): _PASSWORD})
+
+
+def _unique_id(url: str, username: str) -> str:
+    return f"{urlparse(url).netloc}_{username}"
 
 
 def _normalise_url(url: str) -> str:
@@ -39,25 +57,23 @@ def _normalise_url(url: str) -> str:
     return url.rstrip("/")
 
 
-async def _try_login(
-    hass: HomeAssistant, url: str, username: str, password: str
-) -> tuple[str, str | None]:
-    """Return the patron's name, and an error key if the login failed."""
+async def _try_login(hass: HomeAssistant, url: str, username: str, password: str) -> str | None:
+    """Return an error key if the login fails."""
     session = async_create_clientsession(hass, auto_cleanup=False)
     try:
-        client = AspenDiscoveryClient(session, url, username, password)
-        return await client.login(), None
+        await AspenDiscoveryClient(session, url, username, password).login()
     except AspenDiscoveryAuthError:
-        return "", "invalid_auth"
+        return "invalid_auth"
     except AspenDiscoveryBlockedError:
-        return "", "library_blocked"
+        return "library_blocked"
     except AspenDiscoveryConnectionError:
-        return "", "cannot_connect"
+        return "cannot_connect"
     except Exception:
         _LOGGER.exception("Unexpected error during login")
-        return "", "unknown"
+        return "unknown"
     finally:
         session.detach()
+    return None
 
 
 class AspenDiscoveryConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -71,29 +87,54 @@ class AspenDiscoveryConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             url = _normalise_url(user_input[CONF_URL])
-            username = user_input[CONF_USERNAME].strip().replace(" ", "")
+            username = user_input[CONF_USERNAME].replace(" ", "")
             password = user_input[CONF_PASSWORD]
-
-            patron_name, error = await _try_login(self.hass, url, username, password)
-            if error:
-                errors["base"] = error
-            else:
-                host = urlparse(url).netloc
-                await self.async_set_unique_id(f"{host}_{username}")
-                self._abort_if_unique_id_configured()
-
+            await self.async_set_unique_id(_unique_id(url, username))
+            self._abort_if_unique_id_configured()
+            error = await _try_login(self.hass, url, username, password)
+            if error is None:
                 return self.async_create_entry(
-                    title=f"{patron_name} @ {host}",
-                    data={
-                        CONF_URL: url,
-                        CONF_USERNAME: username,
-                        CONF_PASSWORD: password,
-                    },
+                    title=user_input[CONF_NAME].strip() or DEFAULT_NAME,
+                    data={CONF_URL: url, CONF_USERNAME: username, CONF_PASSWORD: password},
                 )
+            errors["base"] = error
 
         return self.async_show_form(
             step_id="user",
-            data_schema=STEP_USER_DATA_SCHEMA,
+            description_placeholders={"example": EXAMPLE_URL},
+            data_schema=self.add_suggested_values_to_schema(_USER_SCHEMA, user_input),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the PIN, or the address if the library moves its catalogue."""
+        errors: dict[str, str] = {}
+        entry = self._get_reconfigure_entry()
+
+        if user_input is not None:
+            url = _normalise_url(user_input[CONF_URL])
+            password = user_input[CONF_PASSWORD]
+            unique_id = _unique_id(url, entry.data[CONF_USERNAME])
+            if unique_id != entry.unique_id:
+                await self.async_set_unique_id(unique_id)
+                self._abort_if_unique_id_configured()
+            error = await _try_login(self.hass, url, entry.data[CONF_USERNAME], password)
+            if error is None:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    unique_id=unique_id,
+                    data_updates={CONF_URL: url, CONF_PASSWORD: password},
+                )
+            errors["base"] = error
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            description_placeholders={"example": EXAMPLE_URL},
+            data_schema=self.add_suggested_values_to_schema(
+                _RECONFIGURE_SCHEMA, user_input or {CONF_URL: entry.data[CONF_URL]}
+            ),
             errors=errors,
         )
 
@@ -110,10 +151,10 @@ class AspenDiscoveryConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             password = user_input[CONF_PASSWORD]
-            _, error = await _try_login(
+            error = await _try_login(
                 self.hass, entry.data[CONF_URL], entry.data[CONF_USERNAME], password
             )
-            if not error:
+            if error is None:
                 return self.async_update_reload_and_abort(
                     entry, data_updates={CONF_PASSWORD: password}
                 )
@@ -121,7 +162,7 @@ class AspenDiscoveryConfigFlow(ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=probatio.Schema({probatio.Required(CONF_PASSWORD): str}),
+            data_schema=_REAUTH_SCHEMA,
             description_placeholders={"account": entry.title},
             errors=errors,
         )
