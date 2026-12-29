@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 
 from .api import (
     AspenDiscoveryAuthError,
+    AspenDiscoveryBlockedError,
     AspenDiscoveryClient,
     AspenDiscoveryConnectionError,
 )
@@ -52,6 +53,8 @@ class AspenDiscoveryConfigFlow(ConfigFlow, domain=DOMAIN):
                 patron_name = await client.login()
             except AspenDiscoveryAuthError:
                 errors["base"] = "invalid_auth"
+            except AspenDiscoveryBlockedError:
+                errors["base"] = "library_blocked"
             except AspenDiscoveryConnectionError:
                 errors["base"] = "cannot_connect"
             except Exception:

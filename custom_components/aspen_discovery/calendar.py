@@ -57,8 +57,16 @@ class AspenDiscoveryCalendar(CoordinatorEntity[AspenDiscoveryCoordinator], Calen
         )
 
     @property
+    def _checkouts(self) -> list[dict] | None:
+        return self.coordinator.data.checkouts if self.coordinator.data else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._checkouts is not None
+
+    @property
     def event(self) -> CalendarEvent | None:
-        checkouts_with_due = [c for c in self.coordinator.data.checkouts if c.get("dueDate")]
+        checkouts_with_due = [c for c in self._checkouts or [] if c.get("dueDate")]
         if not checkouts_with_due:
             return None
         soonest = min(checkouts_with_due, key=lambda c: _effective_due(c) or datetime.date.max)
@@ -73,7 +81,7 @@ class AspenDiscoveryCalendar(CoordinatorEntity[AspenDiscoveryCoordinator], Calen
         start = start_date.date()
         end = end_date.date()
         events = []
-        for checkout in self.coordinator.data.checkouts:
+        for checkout in self._checkouts or []:
             due = _effective_due(checkout)
             if due is None:
                 continue
