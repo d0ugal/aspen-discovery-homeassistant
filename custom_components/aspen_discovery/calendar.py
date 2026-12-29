@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import AspenDiscoveryCoordinator
@@ -23,12 +24,14 @@ async def async_setup_entry(
 
 
 def _effective_due(checkout: dict) -> datetime.date | None:
-    due_ts = checkout.get("dueDate")
-    if not due_ts:
+    due = checkout.get("dueDate")
+    if not due:
         return None
-    due = datetime.date.fromtimestamp(int(due_ts))
+    # The web page gives a date, but the API gives a timestamp.
+    if not isinstance(due, datetime.date):
+        due = dt_util.as_local(dt_util.utc_from_timestamp(int(due))).date()
     # Overdue items are clamped to today so they appear in the current calendar view.
-    return max(due, datetime.date.today())
+    return max(due, dt_util.now().date())
 
 
 def _checkout_to_event(checkout: dict) -> CalendarEvent | None:

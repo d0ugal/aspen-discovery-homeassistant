@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import calendar as _cal
 import logging
 from datetime import datetime
 from html.parser import HTMLParser
@@ -119,8 +118,7 @@ class _CheckoutsParser(HTMLParser):
             # Smarty date_format default: '%b %e, %Y' → "May  4, 2026" (space-padded day)
             date_str = " ".join(stripped.split())
             try:
-                dt = datetime.strptime(date_str, "%b %d, %Y")
-                self._current["dueDate"] = _cal.timegm(dt.timetuple())
+                self._current["dueDate"] = datetime.strptime(date_str, "%b %d, %Y").date()
             except ValueError:
                 pass
 

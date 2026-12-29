@@ -1,7 +1,6 @@
 """Unit tests for reading checkouts from the catalogue's HTML."""
 
-import calendar
-from datetime import datetime
+from datetime import date
 
 from custom_components.aspen_discovery.api import _CheckoutsParser
 
@@ -34,12 +33,12 @@ def test_reads_title_due_date_and_overdue():
     assert results == [
         {
             "title": "Book One",
-            "dueDate": calendar.timegm(datetime(2025, 5, 4).timetuple()),
+            "dueDate": date(2025, 5, 4),
             "overdue": False,
         },
         {
             "title": "Book Two",
-            "dueDate": calendar.timegm(datetime(2025, 4, 2).timetuple()),
+            "dueDate": date(2025, 4, 2),
             "overdue": True,
         },
     ]
