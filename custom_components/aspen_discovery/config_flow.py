@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlparse
 
@@ -33,6 +34,24 @@ def _normalise_url(url: str) -> str:
     return url.rstrip("/")
 
 
+async def _try_login(url: str, username: str, password: str) -> tuple[str, str | None]:
+    """Return the patron's name, and an error key if the login failed."""
+    client = AspenDiscoveryClient(base_url=url, username=username, password=password)
+    try:
+        return await client.login(), None
+    except AspenDiscoveryAuthError:
+        return "", "invalid_auth"
+    except AspenDiscoveryBlockedError:
+        return "", "library_blocked"
+    except AspenDiscoveryConnectionError:
+        return "", "cannot_connect"
+    except Exception:
+        _LOGGER.exception("Unexpected error during login")
+        return "", "unknown"
+    finally:
+        await client.close()
+
+
 class AspenDiscoveryConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -44,22 +63,9 @@ class AspenDiscoveryConfigFlow(ConfigFlow, domain=DOMAIN):
             username = user_input[CONF_USERNAME].strip().replace(" ", "")
             password = user_input[CONF_PASSWORD]
 
-            client = AspenDiscoveryClient(
-                base_url=url,
-                username=username,
-                password=password,
-            )
-            try:
-                patron_name = await client.login()
-            except AspenDiscoveryAuthError:
-                errors["base"] = "invalid_auth"
-            except AspenDiscoveryBlockedError:
-                errors["base"] = "library_blocked"
-            except AspenDiscoveryConnectionError:
-                errors["base"] = "cannot_connect"
-            except Exception:
-                _LOGGER.exception("Unexpected error during setup")
-                errors["base"] = "unknown"
+            patron_name, error = await _try_login(url, username, password)
+            if error:
+                errors["base"] = error
             else:
                 host = urlparse(url).netloc
                 await self.async_set_unique_id(f"{host}_{username}")
@@ -73,11 +79,35 @@ class AspenDiscoveryConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_PASSWORD: password,
                     },
                 )
-            finally:
-                await client.close()
 
         return self.async_show_form(
             step_id="user",
             data_schema=STEP_USER_DATA_SCHEMA,
+            errors=errors,
+        )
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the new PIN after the library rejects the saved one."""
+        errors: dict[str, str] = {}
+        entry = self._get_reauth_entry()
+
+        if user_input is not None:
+            password = user_input[CONF_PASSWORD]
+            _, error = await _try_login(entry.data[CONF_URL], entry.data[CONF_USERNAME], password)
+            if not error:
+                return self.async_update_reload_and_abort(
+                    entry, data_updates={CONF_PASSWORD: password}
+                )
+            errors["base"] = error
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+            description_placeholders={"account": entry.title},
             errors=errors,
         )

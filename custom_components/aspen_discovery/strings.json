@@ -11,6 +11,13 @@
                 "data_description": {
                     "url": "The base URL of your library catalogue (e.g. your library website address)"
                 }
+            },
+            "reauth_confirm": {
+                "title": "Sign in again",
+                "description": "The library did not accept the saved PIN for {account}. Enter the current one.",
+                "data": {
+                    "password": "PIN / Password"
+                }
             }
         },
         "error": {
@@ -20,7 +27,8 @@
             "library_blocked": "This library's website only allows web browsers, so Home Assistant cannot sign in. Ask the library to allow access for apps."
         },
         "abort": {
-            "already_configured": "This account is already configured"
+            "already_configured": "This account is already configured",
+            "reauth_successful": "The PIN has been updated"
         }
     },
     "issues": {
