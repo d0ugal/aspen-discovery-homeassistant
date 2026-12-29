@@ -59,10 +59,18 @@ class _SensorEntityDescription:
 _add("homeassistant")
 _add("homeassistant.config_entries", ConfigEntry=object, ConfigFlow=_ConfigFlow)
 sys.modules["homeassistant.config_entries"].ConfigFlowResult = dict
-_add("homeassistant.core", HomeAssistant=object, ServiceCall=object)
+_add(
+    "homeassistant.core",
+    HomeAssistant=object,
+    ServiceCall=object,
+    ServiceResponse=object,
+    SupportsResponse=types.SimpleNamespace(OPTIONAL="optional"),
+)
 _add(
     "homeassistant.exceptions",
     ConfigEntryAuthFailed=type("ConfigEntryAuthFailed", (Exception,), {}),
+    HomeAssistantError=type("HomeAssistantError", (Exception,), {}),
+    ServiceValidationError=type("ServiceValidationError", (Exception,), {}),
 )
 _add("homeassistant.helpers")
 _add("homeassistant.helpers.device_registry", DeviceInfo=dict)
@@ -98,4 +106,9 @@ _add(
     SensorEntityDescription=_SensorEntityDescription,
     SensorStateClass=types.SimpleNamespace(MEASUREMENT="measurement"),
 )
-_add("voluptuous", Schema=lambda schema: schema, Required=lambda key, **kwargs: key)
+_add(
+    "voluptuous",
+    Schema=lambda schema: schema,
+    Optional=lambda key, **kwargs: key,
+    Required=lambda key, **kwargs: key,
+)
