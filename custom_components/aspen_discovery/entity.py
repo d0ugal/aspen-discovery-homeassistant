@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.const import CONF_URL
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -23,4 +24,6 @@ class AspenDiscoveryEntity(CoordinatorEntity[AspenDiscoveryCoordinator]):
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
             manufacturer="Aspen Discovery",
+            entry_type=DeviceEntryType.SERVICE,
+            configuration_url=entry.data[CONF_URL],
         )

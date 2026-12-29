@@ -1,0 +1,34 @@
+{
+    "entity": {
+        "calendar": {
+            "due_dates": {
+                "default": "mdi:book-clock"
+            }
+        },
+        "sensor": {
+            "checked_out": {
+                "default": "mdi:book-open"
+            },
+            "fines": {
+                "default": "mdi:cash"
+            },
+            "holds_ready": {
+                "default": "mdi:book-check"
+            },
+            "holds_waiting": {
+                "default": "mdi:book-clock"
+            },
+            "next_due": {
+                "default": "mdi:calendar-clock"
+            },
+            "overdue": {
+                "default": "mdi:book-alert"
+            }
+        }
+    },
+    "services": {
+        "renew_all": {
+            "service": "mdi:book-refresh"
+        }
+    }
+}

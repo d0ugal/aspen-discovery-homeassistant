@@ -2,21 +2,40 @@
     "config": {
         "step": {
             "user": {
-                "title": "Aspen Discovery Library",
+                "title": "Sign in to your library",
                 "data": {
+                    "name": "Name",
                     "url": "Library catalogue URL",
                     "username": "Library card number",
-                    "password": "PIN / Password"
+                    "password": "PIN or password"
                 },
                 "data_description": {
-                    "url": "The base URL of your library catalogue (e.g. your library website address)"
+                    "name": "Used for the device and its entity IDs. Avoid full names, as these show up in screenshots and shared automations.",
+                    "url": "The address of the catalogue where you sign in to your account, such as {example}.",
+                    "username": "The number on your library card.",
+                    "password": "What you use to sign in to the catalogue. It is stored in Home Assistant and only sent to the library."
                 }
             },
             "reauth_confirm": {
                 "title": "Sign in again",
                 "description": "The library did not accept the saved PIN for {account}. Enter the current one.",
                 "data": {
-                    "password": "PIN / Password"
+                    "password": "PIN or password"
+                },
+                "data_description": {
+                    "password": "What you now use to sign in to the catalogue."
+                }
+            },
+            "reconfigure": {
+                "title": "Change the library account",
+                "description": "The device and its entities keep their names and history.",
+                "data": {
+                    "url": "Library catalogue URL",
+                    "password": "PIN or password"
+                },
+                "data_description": {
+                    "url": "The address of the catalogue where you sign in to your account, such as {example}.",
+                    "password": "What you use to sign in to the catalogue."
                 }
             }
         },
@@ -28,13 +47,71 @@
         },
         "abort": {
             "already_configured": "This account is already configured",
-            "reauth_successful": "The PIN has been updated"
+            "reauth_successful": "The PIN has been updated",
+            "reconfigure_successful": "The library account has been changed"
         }
     },
     "issues": {
         "library_blocked": {
             "title": "{library} is blocking Home Assistant",
             "description": "The library catalogue at {library} now checks that visitors are using a web browser, so Home Assistant cannot sign in. Your card number and PIN are not the problem.\n\nOnly the library can change this. Ask them, or whoever hosts their catalogue, to allow access to the Aspen Discovery API. This message goes away by itself once access works again."
+        }
+    },
+    "entity": {
+        "calendar": {
+            "due_dates": {
+                "name": "Due dates"
+            }
+        },
+        "sensor": {
+            "checked_out": {
+                "name": "Books checked out",
+                "unit_of_measurement": "books"
+            },
+            "fines": {
+                "name": "Outstanding fines"
+            },
+            "holds_ready": {
+                "name": "Holds ready to collect",
+                "unit_of_measurement": "holds"
+            },
+            "holds_waiting": {
+                "name": "Holds waiting",
+                "unit_of_measurement": "holds"
+            },
+            "next_due": {
+                "name": "Next due date"
+            },
+            "overdue": {
+                "name": "Books overdue",
+                "unit_of_measurement": "books"
+            }
+        }
+    },
+    "exceptions": {
+        "cannot_connect": {
+            "message": "Cannot connect to library: {error}"
+        },
+        "invalid_auth": {
+            "message": "Invalid library card number or PIN"
+        },
+        "library_blocked": {
+            "message": "The library's website is blocking Home Assistant"
+        },
+        "renew_failed": {
+            "message": "Could not renew for {failed} of {total} library accounts: {errors}"
+        }
+    },
+    "services": {
+        "renew_all": {
+            "name": "Renew all checkouts",
+            "description": "Renews everything the library allows. Can return the library's response for each account.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "Account",
+                    "description": "The library account to renew. Leave empty for all of them."
+                }
+            }
         }
     }
 }
