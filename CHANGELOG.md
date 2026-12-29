@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.0](https://github.com/d0ugal/aspen-discovery-homeassistant/compare/v0.0.5...v0.1.0) (2026-12-29)
+
+
+### Features
+
+* add diagnostics without personal details ([cd64cc9](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/cd64cc9b071b43e861e6f51a6973ca72e3ad50e9)), refs [#38](https://github.com/d0ugal/aspen-discovery-homeassistant/issues/38)
+* ask for a new PIN when the library rejects the saved one ([c6aa609](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/c6aa609f04b279adae3d0714bfaee67e26837b70))
+* report the result of renewing, and allow renewing one account ([6932095](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/6932095da2dac8388285d3b61676693ca471bef1)), refs [#34](https://github.com/d0ugal/aspen-discovery-homeassistant/issues/34)
+
+
+### Bug Fixes
+
+* explain when a library blocks Home Assistant, and stop retrying every few minutes ([ad10b71](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/ad10b7182e5a1303f4147103389db37777f00919))
+* show field labels and error messages in the setup form ([39a8e25](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/39a8e2517e60dd289c643a9d99660f9c9c457a79))
+* show the right due date in time zones behind UTC ([335953a](https://github.com/d0ugal/aspen-discovery-homeassistant/commit/335953a68349f27565ecfb74fd1ccfe189e7338d)), refs [#33](https://github.com/d0ugal/aspen-discovery-homeassistant/issues/33)
+
 ## [0.0.5](https://github.com/d0ugal/aspen-discovery-homeassistant/compare/v0.0.4...v0.0.5) (2026-05-04)
 
 
