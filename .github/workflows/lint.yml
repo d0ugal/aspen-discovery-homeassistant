@@ -16,12 +16,16 @@ jobs:
         with:
           args: "format --check"
 
+  mypy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: make types
+
   pyright:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: "3.15"
-      - run: pip install pyright
-      - run: pyright
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv run --extra dev --with pyright pyright

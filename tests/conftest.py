@@ -1,114 +1,134 @@
-"""Stub out homeassistant before any integration module is imported."""
+"""Shared fixtures. The tests run inside a real Home Assistant core."""
 
-import sys
-import types
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
+from __future__ import annotations
 
-# Behind UTC, where mixing up time zones gives the previous day.
-LOCAL_TIME_ZONE = timezone(timedelta(hours=-5))
+from collections.abc import Awaitable, Callable
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.syrupy import HomeAssistantSnapshotExtension
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+from syrupy.assertion import SnapshotAssertion
+
+from custom_components.aspen_discovery.const import DOMAIN
+
+URL = "https://catalogue.example.org"
+NOW = "2026-12-29 12:00:00+00:00"
+
+# Where Aspen answers each method, and what it says for an account with three books.
+_POST, _GET = "post", "get"
+ENDPOINTS = {
+    "loginUser": (_POST, "/AJAX/JSON"),
+    "getMenuDataIls": (_GET, "/MyAccount/AJAX"),
+    "getPatronCheckedOutItems": (_POST, "/API/UserAPI"),
+    "getCheckouts": (_GET, "/MyAccount/AJAX"),
+    "renewAll": (_POST, "/API/UserAPI"),
+}
+RESPONSES = {
+    "loginUser": {"result": {"success": True, "name": "Private Reader"}},
+    "getMenuDataIls": {
+        "success": True,
+        "summary": {
+            "numCheckedOut": 3,
+            "numOverdue": 1,
+            "numAvailableHolds": 1,
+            "numUnavailableHolds": 2,
+            "totalFines": 1.5,
+        },
+    },
+    "getPatronCheckedOutItems": {
+        "result": {
+            "success": True,
+            "checkedOutItems": [
+                # 2027-01-05 04:59 and 05:00 UTC, either side of midnight in New York.
+                {"title": "Private Book One", "author": "Author", "dueDate": 1799125140},
+                {"title": "Private Book Two", "author": None, "dueDate": "1799125200"},
+                {"title": "Private Overdue Book", "dueDate": 1798000000},
+                {"title": "Private Ebook", "dueDate": None},
+            ],
+        }
+    },
+    "getCheckouts": {"success": True, "checkouts": "<div></div>"},
+    "renewAll": {"result": {"success": True, "renewalMessage": ["2 of 3 titles were renewed"]}},
+}
+BLOCKED = {"status": 403, "headers": {"cf-mitigated": "challenge"}, "text": "Just a moment..."}
 
 
-def _add(name: str, **attrs) -> None:
-    mod = types.ModuleType(name)
-    for key, value in attrs.items():
-        setattr(mod, key, value)
-    sys.modules[name] = mod
-    parent, _, child = name.rpartition(".")
-    if parent:
-        setattr(sys.modules[parent], child, mod)
+class Library:
+    """A library's catalogue. Every method works until told otherwise."""
+
+    def __init__(self, mocker: AiohttpClientMocker) -> None:
+        self._mocker = mocker
+        self._overrides: dict[str, dict] = {}
+        self._register()
+
+    def _register(self) -> None:
+        self._mocker.clear_requests()
+        for name, (method, path) in ENDPOINTS.items():
+            response = self._overrides.get(name, {"json": RESPONSES[name]})
+            getattr(self._mocker, method)(f"{URL}{path}?method={name}", **response)
+
+    def respond(self, *methods: str, **response) -> None:
+        """Change the response to some methods, or without any, to all of them."""
+        for name in methods or ENDPOINTS:
+            self._overrides[name] = response
+        self._register()
+
+    def restore(self) -> None:
+        self._overrides.clear()
+        self._register()
+
+    def requests(self, name: str) -> list:
+        """The data sent to a method since the responses last changed."""
+        return [
+            data for _, url, data, _ in self._mocker.mock_calls if url.query.get("method") == name
+        ]
 
 
-class _Generic:
-    def __class_getitem__(cls, item):
-        return cls
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
+    """Let Home Assistant load the integration from this repository."""
 
 
-class _DataUpdateCoordinator(_Generic):
-    def __init__(self, hass, logger, *, name, update_interval, config_entry=None):
-        self.hass = hass
-        self.update_interval = update_interval
-        self.config_entry = config_entry
-        self.data = None
-        self.last_update_success = True
+@pytest.fixture(autouse=True)
+async def home(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    # Behind UTC, where mixing up time zones gives the wrong day.
+    await hass.config.async_update(time_zone="America/New_York")
+    freezer.move_to(NOW)
 
 
-class _CoordinatorEntity(_Generic):
-    def __init__(self, coordinator):
-        self.coordinator = coordinator
-
-    @property
-    def available(self):
-        return self.coordinator.last_update_success
+@pytest.fixture
+def snapshot(snapshot: SnapshotAssertion) -> SnapshotAssertion:
+    return snapshot.use_extension(HomeAssistantSnapshotExtension)
 
 
-class _ConfigFlow:
-    def __init_subclass__(cls, **kwargs):
-        pass
+@pytest.fixture
+def library(aioclient_mock: AiohttpClientMocker) -> Library:
+    return Library(aioclient_mock)
 
 
-@dataclass(frozen=True, kw_only=True)
-class _SensorEntityDescription:
-    key: str
-    name: str | None = None
-    icon: str | None = None
-    native_unit_of_measurement: str | None = None
-    state_class: str | None = None
+def make_entry(number: int = 1, title: str = "Library") -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        entry_id=f"entry{number}",
+        unique_id=f"catalogue.example.org_CARD{number}",
+        title=title,
+        data={"url": URL, "username": f"CARD{number}", "password": "SECRET-PIN"},
+    )
 
 
-_add("homeassistant")
-_add("homeassistant.config_entries", ConfigEntry=object, ConfigFlow=_ConfigFlow)
-sys.modules["homeassistant.config_entries"].ConfigFlowResult = dict
-_add(
-    "homeassistant.core",
-    HomeAssistant=object,
-    ServiceCall=object,
-    ServiceResponse=object,
-    SupportsResponse=types.SimpleNamespace(OPTIONAL="optional"),
-)
-_add(
-    "homeassistant.exceptions",
-    ConfigEntryAuthFailed=type("ConfigEntryAuthFailed", (Exception,), {}),
-    HomeAssistantError=type("HomeAssistantError", (Exception,), {}),
-    ServiceValidationError=type("ServiceValidationError", (Exception,), {}),
-)
-_add("homeassistant.helpers")
-_add("homeassistant.helpers.device_registry", DeviceInfo=dict)
-_add(
-    "homeassistant.helpers.issue_registry",
-    IssueSeverity=types.SimpleNamespace(WARNING="warning"),
-    async_create_issue=lambda *args, **kwargs: None,
-    async_delete_issue=lambda *args, **kwargs: None,
-)
-_add("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
-_add(
-    "homeassistant.helpers.update_coordinator",
-    CoordinatorEntity=_CoordinatorEntity,
-    DataUpdateCoordinator=_DataUpdateCoordinator,
-    UpdateFailed=type("UpdateFailed", (Exception,), {}),
-)
-_add("homeassistant.util")
-_add(
-    "homeassistant.util.dt",
-    now=lambda: datetime.now(LOCAL_TIME_ZONE),
-    as_local=lambda value: value.astimezone(LOCAL_TIME_ZONE),
-    utc_from_timestamp=lambda timestamp: datetime.fromtimestamp(timestamp, UTC),
-)
-_add("homeassistant.components")
-_add(
-    "homeassistant.components.calendar",
-    CalendarEntity=type("CalendarEntity", (), {}),
-    CalendarEvent=dict,
-)
-_add(
-    "homeassistant.components.sensor",
-    SensorEntity=type("SensorEntity", (), {}),
-    SensorEntityDescription=_SensorEntityDescription,
-    SensorStateClass=types.SimpleNamespace(MEASUREMENT="measurement"),
-)
-_add(
-    "voluptuous",
-    Schema=lambda schema: schema,
-    Optional=lambda key, **kwargs: key,
-    Required=lambda key, **kwargs: key,
-)
+@pytest.fixture
+def entry() -> MockConfigEntry:
+    return make_entry()
+
+
+@pytest.fixture
+def setup(hass: HomeAssistant, library: Library) -> Callable[[MockConfigEntry], Awaitable[None]]:
+    async def _setup(entry: MockConfigEntry) -> None:
+        entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    return _setup

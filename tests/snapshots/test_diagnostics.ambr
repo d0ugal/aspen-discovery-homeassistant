@@ -1,0 +1,26 @@
+# serializer version: 1
+# name: test_reports_counts_without_personal_details[False]
+  dict({
+    'checkouts': None,
+    'last_error': 'Cannot connect to library: HTTP 500',
+    'last_update_success': False,
+    'summary_fields': list([
+    ]),
+    'update_interval': '0:30:00',
+  })
+# ---
+# name: test_reports_counts_without_personal_details[True]
+  dict({
+    'checkouts': 3,
+    'last_error': None,
+    'last_update_success': True,
+    'summary_fields': list([
+      'numAvailableHolds',
+      'numCheckedOut',
+      'numOverdue',
+      'numUnavailableHolds',
+      'totalFines',
+    ]),
+    'update_interval': '3:00:00',
+  })
+# ---

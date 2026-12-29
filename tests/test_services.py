@@ -1,55 +1,85 @@
-"""Unit tests for the renew service."""
+"""Tests for the renew action."""
 
-import asyncio
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from __future__ import annotations
 
 import pytest
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.aspen_discovery.api import AspenDiscoveryForbiddenError
 from custom_components.aspen_discovery.const import DOMAIN
-from custom_components.aspen_discovery.services import _renew_all
 
-RENEWED = {"success": True, "messages": ["1 of 1 titles were renewed"]}
+from .conftest import Library, make_entry
+
+RENEWED = {"success": True, "messages": ["2 of 3 titles were renewed"]}
 
 
-def _account(**renew):
-    return SimpleNamespace(
-        client=SimpleNamespace(renew_all=AsyncMock(**renew)), async_request_refresh=AsyncMock()
+async def _renew(hass: HomeAssistant, **data):
+    return await hass.services.async_call(
+        DOMAIN, "renew_all", data, blocking=True, return_response=True
     )
 
 
-def _call(accounts, entry_id=None):
-    return asyncio.run(_renew_all(SimpleNamespace(data={DOMAIN: accounts}), entry_id))
+async def test_renews_every_account_and_updates_them(
+    hass: HomeAssistant, setup, library: Library, entry: MockConfigEntry
+) -> None:
+    await setup(entry)
+    await setup(make_entry(2, "Other"))
+    logins = len(library.requests("loginUser"))
+
+    assert await _renew(hass) == {"accounts": {"entry1": RENEWED, "entry2": RENEWED}}
+
+    assert [r["username"] for r in library.requests("renewAll")] == ["CARD1", "CARD2"]
+    assert len(library.requests("loginUser")) == logins + 2
 
 
-def test_renews_every_account_and_refreshes():
-    accounts = {"one": _account(return_value=RENEWED), "two": _account(return_value=RENEWED)}
+async def test_renews_one_account(
+    hass: HomeAssistant, setup, library: Library, entry: MockConfigEntry
+) -> None:
+    await setup(entry)
+    await setup(make_entry(2, "Other"))
 
-    assert _call(accounts) == {"accounts": {"one": RENEWED, "two": RENEWED}}
-    for account in accounts.values():
-        account.async_request_refresh.assert_awaited_once()
+    assert await _renew(hass, config_entry_id="entry2") == {"accounts": {"entry2": RENEWED}}
 
-
-def test_renews_one_account():
-    accounts = {"one": _account(return_value=RENEWED), "two": _account(return_value=RENEWED)}
-
-    assert _call(accounts, "two") == {"accounts": {"two": RENEWED}}
-    accounts["one"].client.renew_all.assert_not_awaited()
+    assert [r["username"] for r in library.requests("renewAll")] == ["CARD2"]
 
 
-def test_a_failure_is_reported_after_trying_the_other_accounts():
-    accounts = {
-        "one": _account(side_effect=AspenDiscoveryForbiddenError("HTTP 403")),
-        "two": _account(return_value=RENEWED),
+async def test_a_fee_that_needs_confirming_is_not_a_failure(
+    hass: HomeAssistant, setup, library: Library, entry: MockConfigEntry
+) -> None:
+    await setup(entry)
+    library.respond(
+        "renewAll",
+        json={"result": {"success": False, "confirmRenewalFee": True, "message": "There is a fee"}},
+    )
+
+    assert await _renew(hass) == {
+        "accounts": {"entry1": {"success": False, "messages": ["There is a fee"]}}
     }
 
-    with pytest.raises(HomeAssistantError, match="1 of 2 library accounts: HTTP 403"):
-        _call(accounts)
-    accounts["two"].async_request_refresh.assert_awaited_once()
+
+@pytest.mark.parametrize(
+    "response", [{"status": 403}, {"json": {"result": {"success": False, "message": "No"}}}]
+)
+async def test_a_failure_is_reported_after_trying_every_account(
+    hass: HomeAssistant, setup, library: Library, entry: MockConfigEntry, response: dict
+) -> None:
+    await setup(entry)
+    await setup(make_entry(2, "Other"))
+    library.respond("renewAll", **response)
+
+    with pytest.raises(HomeAssistantError, match="2 of 2 library accounts"):
+        await _renew(hass)
+
+    assert len(library.requests("renewAll")) == 2
 
 
-def test_unknown_account():
-    with pytest.raises(ServiceValidationError):
-        _call({}, "missing")
+async def test_an_account_that_is_not_loaded(
+    hass: HomeAssistant, setup, entry: MockConfigEntry
+) -> None:
+    await setup(entry)
+    await hass.config_entries.async_unload(entry.entry_id)
+
+    for entry_id in (entry.entry_id, "missing"):
+        with pytest.raises(ServiceValidationError):
+            await _renew(hass, config_entry_id=entry_id)

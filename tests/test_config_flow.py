@@ -1,73 +1,91 @@
-"""Unit tests for the config flow."""
+"""Tests for the config flow."""
 
-import asyncio
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from __future__ import annotations
 
 import pytest
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.aspen_discovery.api import (
-    AspenDiscoveryAuthError,
-    AspenDiscoveryBlockedError,
-    AspenDiscoveryConnectionError,
-)
-from custom_components.aspen_discovery.config_flow import AspenDiscoveryConfigFlow
+from custom_components.aspen_discovery.const import DOMAIN
 
-LOGIN = "custom_components.aspen_discovery.config_flow.AspenDiscoveryClient.login"
-ACCOUNT = {"url": "https://catalogue.example.org", "username": "1234", "password": "old"}
+from .conftest import BLOCKED, URL, Library
 
-
-def _flow():
-    flow = AspenDiscoveryConfigFlow()
-    flow.entry = SimpleNamespace(data=ACCOUNT, title="Library")
-    flow._get_reauth_entry = lambda: flow.entry
-    flow.async_show_form = Mock()
-    flow.async_create_entry = Mock()
-    flow.async_update_reload_and_abort = Mock()
-    flow.async_set_unique_id = AsyncMock()
-    flow._abort_if_unique_id_configured = Mock()
-    return flow
+ACCOUNT = {"url": "catalogue.example.org/", "username": "CARD 1", "password": "SECRET-PIN"}
+FAILURES = [
+    ({"json": {"result": {"success": False}}}, "invalid_auth"),
+    (BLOCKED, "library_blocked"),
+    ({"status": 500}, "cannot_connect"),
+    ({"exc": TimeoutError()}, "cannot_connect"),
+    ({"text": "<html>"}, "cannot_connect"),
+    ({"exc": RuntimeError()}, "unknown"),
+]
 
 
-@pytest.mark.parametrize(
-    ("raised", "error"),
-    [
-        (AspenDiscoveryAuthError, "invalid_auth"),
-        (AspenDiscoveryBlockedError, "library_blocked"),
-        (AspenDiscoveryConnectionError, "cannot_connect"),
-    ],
-)
-def test_setup_explains_login_failures(raised, error):
-    flow = _flow()
-    with patch(LOGIN, AsyncMock(side_effect=raised)):
-        asyncio.run(flow.async_step_user(dict(ACCOUNT)))
-
-    assert flow.async_show_form.call_args.kwargs["errors"] == {"base": error}
-    flow.async_create_entry.assert_not_called()
+async def _start(hass: HomeAssistant):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {}
+    return result
 
 
-def test_setup_creates_an_entry():
-    flow = _flow()
-    with patch(LOGIN, AsyncMock(return_value="Reader")):
-        asyncio.run(flow.async_step_user(dict(ACCOUNT)))
+async def test_adding_an_account(hass: HomeAssistant, library: Library) -> None:
+    result = await _start(hass)
 
-    assert flow.async_create_entry.call_args.kwargs["data"] == ACCOUNT
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], ACCOUNT)
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {"url": URL, "username": "CARD1", "password": "SECRET-PIN"}
+    assert result["result"].unique_id == "catalogue.example.org_CARD1"
 
 
-def test_reauth_saves_the_new_pin():
-    flow = _flow()
-    with patch(LOGIN, AsyncMock(return_value="Reader")):
-        asyncio.run(flow.async_step_reauth_confirm({"password": "new"}))
+@pytest.mark.parametrize(("response", "error"), FAILURES)
+async def test_login_problems_are_explained_and_can_be_corrected(
+    hass: HomeAssistant, library: Library, response: dict, error: str
+) -> None:
+    library.respond("loginUser", **response)
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], ACCOUNT)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": error}
 
-    flow.async_update_reload_and_abort.assert_called_once_with(
-        flow.entry, data_updates={"password": "new"}
+    library.restore()
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], ACCOUNT)
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_an_account_can_only_be_added_once(
+    hass: HomeAssistant, library: Library, entry: MockConfigEntry
+) -> None:
+    entry.add_to_hass(hass)
+    result = await _start(hass)
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], ACCOUNT)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_signing_in_again(
+    hass: HomeAssistant, setup, library: Library, entry: MockConfigEntry
+) -> None:
+    await setup(entry)
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_confirm"
+
+    library.respond("loginUser", json={"result": {"success": False}})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"password": "wrong"}
     )
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert entry.data["password"] == "SECRET-PIN"
 
-
-def test_reauth_keeps_the_old_pin_if_the_new_one_fails():
-    flow = _flow()
-    with patch(LOGIN, AsyncMock(side_effect=AspenDiscoveryAuthError)):
-        asyncio.run(flow.async_step_reauth_confirm({"password": "wrong"}))
-
-    flow.async_update_reload_and_abort.assert_not_called()
-    assert flow.async_show_form.call_args.kwargs["errors"] == {"base": "invalid_auth"}
+    library.restore()
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"password": "new"})
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["password"] == "new"
