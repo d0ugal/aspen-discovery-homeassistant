@@ -9,9 +9,14 @@ dependencies = []
 dev = [
     "pytest-homeassistant-custom-component",
     # Its fixtures patch Home Assistant's version, which it does not pin.
-    "habluetooth<11",
+    "habluetooth<8",
     "mypy",
 ]
+
+[tool.uv]
+# The tested Home Assistant pins Pillow 12, which has security problems. From
+# 2026.12 it uses 13, so remove this once the tests run in that version.
+override-dependencies = ["pillow>=13"]
 
 [tool.ruff]
 target-version = "py312"
