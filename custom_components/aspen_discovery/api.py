@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from datetime import datetime
 from html.parser import HTMLParser
@@ -117,10 +118,8 @@ class _CheckoutsParser(HTMLParser):
         if self._in_due_value and self._current is not None and not self._current["dueDate"]:
             # Smarty date_format default: '%b %e, %Y' → "May  4, 2026" (space-padded day)
             date_str = " ".join(stripped.split())
-            try:
+            with contextlib.suppress(ValueError):
                 self._current["dueDate"] = datetime.strptime(date_str, "%b %d, %Y").date()
-            except ValueError:
-                pass
 
     @property
     def results(self) -> list[dict]:
